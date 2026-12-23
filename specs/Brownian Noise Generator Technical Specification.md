@@ -1,6 +1,6 @@
 # Brownian Noise Generator: Technical Specification
 
-Draft 0.2 · 12 November 2026 · Status: Ready to build
+Draft 1.0 · 22 December 2026 · Status: Ready to build
 
 ## 1. Overview
 
@@ -72,7 +72,7 @@ The tables are defined in bin units, so the same file serves any device sample r
 
 Preallocated at init: spectrum buffer X (2049 complex values), time buffer x (4096 floats), and the KISS FFT real-inverse config from `kiss_fftr_alloc(4096, 1, NULL, NULL)`.
 
-1. For k = 1..2047: draw u from U<sub>[0.5, 1.5)</sub> independently per bin and per epoch. Set X<sub>k</sub> = S<sub>k</sub>·u.
+1. For k = 1..2047: draw u from U<sub>[0.5, 1.5)</sub> independently per bin and per epoch, where u is complex. Set X<sub>k</sub> = S<sub>k</sub>·u.
 2. Set X<sub>0</sub> = 0. Set X<sub>2048</sub> = ±S<sub>2048</sub>·u with imaginary part 0 and a random sign (the Nyquist bin must be real).
 3. Run `kiss_fftri(cfg, X, x)`. The real inverse transform supplies the negative frequencies implicitly and produces N real samples, unnormalized (scaling is folded into S).
 4. Multiply: x<sub>n</sub> = x<sub>n</sub>·w<sub>n</sub>.
@@ -313,27 +313,3 @@ Brown noise is typically used with the screen off, so background playback is in 
 - One-hour and eight-hour screen-off soak: underrun counter stays at zero or is explained.
 - Kill the app, swipe it away, and reload JS: audio stops and resources are released.
 - Resume after hard stop, after soft pause, and after a route change while stopped.
-
-## 15. Decisions made to fill gaps
-
-These go beyond or adjust the original request. Each is easy to reverse.
-
-1. **Random phase added (5.1).** The request describes magnitude jitter only. Without random phase the output would be a repeating waveform or an impulse.
-3. **DSP thread created once and parked,** not created per press. "Start" means waking it. Thread creation never happens in the callback.
-4. **Platform layer is Kotlin on Android and Swift/Objective-C++ on iOS.** Kotlin alone does not cover iOS.
-5. **Control worker thread** so the JS thread never blocks on `ma_device_start` or `ma_device_stop`, and commands are serialized without locks on real-time paths.
-6. **DSP thread commits the tail on pause,** with one final wake. This avoids a race between the callback and an epoch that is mid-synthesis when the pause flag is raised.
-7. **`hard_mute` flag added to the unplug path** so the callback goes silent at its next invocation instead of continuing until the device stop completes.
-8. **Mono signal duplicated to stereo.**
-9. **Binary tables file** replaces XML, with a CRC and validation.
-10. **Prefill before device start,** and one re-init and retry if `ma_device_start` fails.
-11. **Presses during Starting and Pausing are ignored,** and interruptions never auto-resume.
-
-## 16. Open questions
-
-3. **Poller versus engine-side stop.** An alternative to the platform poller: after the callback sets `audio_finished` it also wakes the DSP thread, and the DSP thread (a non-audio thread) calls `ma_device_stop` itself. That removes the 50 ms poll and the duplicated iOS and Android poller code. Which is preferred?
-4. **Accessibility.** A static icon gives screen readers no state. Option: expose a state-dependent accessibility label with no visual change, which needs a native-to-JS state event.
-5. **Stereo.** Two independent decorrelated channels would sound wider and double DSP cost (still negligible). Mono duplicated is the v1 default.
-6. **Press during Pausing.** Ignore (current) or latch a resume that fires once the device stops?
-7. **Latency versus safety.** LOW and HIGH set the soft-pause latency (about 192 ms worst case). Lower values reduce latency but risk underruns on slow devices.
-8. **Device stays open while paused.** Simple and fast to resume, but holds the audio stream. Consider closing it after a timeout if testing shows battery or routing problems.
